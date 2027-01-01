@@ -2,7 +2,7 @@
 
 上传手势图片或开启摄像头，就能在 [Streamlit 猜拳擂台](#启动猜拳擂台)中与电脑对战。页面支持切换四组模型，展示石头、剪刀、布的预测概率、推理耗时和比分。仓库还提供数据准备、训练和离线评估脚本。
 
-[课程报告](docs/report.md) · [四组实验结果](experiments/results_summary.csv) · [数据索引说明](data/README.md) · [权重加载说明](models/README.md)
+[从零运行](#运行方式) · [集成测试与案例截图](docs/integration.md) · [课程报告](docs/report.md) · [四组实验结果](experiments/results_summary.csv) · [数据索引说明](data/README.md) · [权重加载说明](models/README.md)
 
 在官方 372 张测试图上，增强组 CNN 识别正确 359 张，准确率 **96.51%**。图片来自白底渲染数据集，实拍表现仍需独立验证。
 
@@ -19,26 +19,13 @@
 | `experiments/` | 数据图、四组曲线、混淆矩阵、逐轮历史、逐图预测和指标汇总 |
 | `docs/report.md` | 课程报告、案例分析、参考资料及待填写的附录 |
 | `frontend/` | `app.py` 负责模型选择、推理和对战，`camera.js` 采集视频帧，`hands.py` 和 `style.css` 绘制手势与页面 |
+| `tests/`、`docs/cases/` | 数据与权重核验、浏览器端到端测试和实际页面截图 |
 
 ## 环境依赖
 
-以下命令在 Windows 的 Git Bash 中执行。已有仓库时直接进入仓库根目录。首次获取项目可运行
+复现环境为 Windows x64、Python 3.13 和 Git Bash，默认使用 CPU。请先安装带 `py` 启动器的 Python 3.13 和 Git for Windows。首次运行需联网获取 Python 包、两份数据压缩包和 MobileNetV2 预训练参数。已有离线文件时可按下文路径放置。
 
-```bash
-git clone https://github.com/caomlu/BIGPROJECT.git
-cd BIGPROJECT
-```
-
-本次实验使用 Python 3.13 和 CPU。首次安装时创建虚拟环境，后续打开终端只需再次执行激活命令。
-
-```bash
-python -m venv .venv
-source .venv/Scripts/activate
-python -m pip install torch==2.8.0 torchvision==0.23.0 pillow==13.0.0 numpy==2.6.0 matplotlib==3.11.2 scikit-learn==1.10.0
-python -m pip install streamlit==1.69.0
-```
-
-以上命令安装实验和游戏所需的直接依赖。已有训练环境时只需补装 Streamlit。若需安装[完整清单](requirements.txt)，可运行 `python -m pip install -r requirements.txt`。单独做数据准备只需 Python 3.11+ 与 Pillow 10.1+，脚本直接使用原始 ZIP，无需安装 TensorFlow。
+项目依赖统一写在 [requirements.txt](requirements.txt)。新机器可直接复制[运行方式](#运行方式)中的整段命令。若只运行游戏，需要至少一份本项目训练的三分类权重。
 
 ## 数据准备
 
@@ -84,6 +71,27 @@ python backend/train.py --exp exp3_augment
 迁移组首次训练需要联网获取 [torchvision 的 MobileNetV2 IMAGENET1K_V2](https://docs.pytorch.org/vision/0.23/models/generated/torchvision.models.mobilenet_v2.html)。如需离线训练，可预先将[官方预训练文件](https://download.pytorch.org/models/mobilenet_v2-7ebf99e0.pth)放入 `models/hub/checkpoints/`，保留原名。它用于初始化迁移组。直接推理需要本项目训练出的三分类 `.pt` 文件。
 
 ## 运行方式
+
+### 从空目录复现四组模型并启动游戏
+
+在 Windows Git Bash 中进入希望存放项目的目录，执行下面的命令。已有仓库时跳过 `git clone`，进入现有仓库根目录。训练和评估会更新本地同名权重、图表和指标文件。
+
+```bash
+git clone https://github.com/caomlu/BIGPROJECT.git
+cd BIGPROJECT
+py -3.13 -m venv .venv
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
+python -m pip check
+python backend/data_preprocess.py
+python backend/train.py --exp all
+python backend/evaluate.py --exp all
+streamlit run frontend/app.py
+```
+
+训练脚本依据验证集表现保存 `models/exp1_baseline.pt`、`models/exp2_transfer.pt`、`models/exp3_augment.pt` 和 `models/exp4_lr.pt`。文件由本地训练生成，Git 不追踪这些权重。若只想体验默认模型，将上面两处 `--exp all` 都换成 `--exp exp3_augment`，可省去其他三组训练和预训练参数下载。
+
+在后续会话中，进入仓库根目录并执行 `source .venv/Scripts/activate`，然后按下节启动即可。需要复核分类结果或重拍案例时，请参见[集成测试步骤](docs/integration.md)。
 
 ### 启动猜拳擂台
 
@@ -138,4 +146,4 @@ PY
 - [汇总表](experiments/results_summary.csv)记录训练配置、最佳轮次、准确率、宏平均精确率、召回率、F1 和单图耗时。分类指标使用 0–1 的小数。
 - 每组的 `*_history.csv` 和 `*_curves.png` 记录训练及验证过程。`*_predictions.csv` 和 `*_confusion_matrix.png` 记录测试结果，混淆矩阵的行表示真实类别，列表示预测类别。
 - 单图耗时以毫秒计，使用 6 个 CPU 线程，预热 20 次后对全部测试图逐张计时，仅覆盖模型前向计算。
-- 在支持 Markdown 表格、HTML 分页和本地图片的工具中打开 [docs/report.md](docs/report.md)，保留与 `experiments/` 的相对路径。使用 A4 纵向导出 PDF。交稿前替换界面截图占位，核实 AI 使用情况，并填写成员实际贡献。
+- 在支持 Markdown 表格、HTML 分页和本地图片的工具中打开 [docs/report.md](docs/report.md)，保留与 `experiments/` 和 `docs/cases/` 的相对路径。使用 A4 纵向导出 PDF。交稿前核实 AI 使用情况，并填写成员实际贡献。
