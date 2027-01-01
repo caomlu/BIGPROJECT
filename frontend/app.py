@@ -17,11 +17,13 @@ if str(ROOT) not in sys.path:
 
 from backend.model import EXPERIMENTS, MODELS, load_checkpoint
 from backend.live import HandDetector, StableGesture, live_scores
+from backend.photo import WEIGHTS as PHOTO_WEIGHTS, load_photo, photo_scores
 from frontend.hands import hand, poster
 
 NAMES = {"rock": "石头", "scissors": "剪刀", "paper": "布"}
 BEATS = {"rock": "scissors", "scissors": "paper", "paper": "rock"}
 MODE_NAMES = {
+    "photo_mlp": "实拍照片 · 关键点 MLP",
     "exp1_baseline": "基础 CNN",
     "exp2_transfer": "MobileNetV2 · 迁移学习",
     "exp3_augment": "增强 CNN",
@@ -51,6 +53,8 @@ CAMERA = st.components.v2.component(
 @st.cache_resource(max_entries=4, show_spinner=False)
 def load_model(exp, revision):
     # The modification time and size invalidate this cache after retraining.
+    if exp == "photo_mlp":
+        return load_photo()
     model, transform, info = load_checkpoint(MODELS / f"{exp}.pt", device="cpu")
     labels = info["classes"]
     if (len(labels) != 3 or set(labels) != set(NAMES)
@@ -129,12 +133,29 @@ def hand_detector():
     return HandDetector()
 
 
-def camera_prediction(model, exp):
+def get_detector():
     try:
-        detector = hand_detector()
+        return hand_detector()
     except Exception as exc:
         st.error(f"手部检测器未就绪（{type(exc).__name__}）。请检查依赖和定位模型。")
         st.code("python -m pip install -r requirements.txt\npython -m backend.live")
+        return None
+
+
+def photo_prediction(model, image):
+    detector = get_detector()
+    if detector is None:
+        return None, "检测不可用"
+    start = perf_counter_ns()
+    scores, status = photo_scores(detector, image, model)
+    if scores is None:
+        return None, status
+    return (scores, (perf_counter_ns() - start) / 1e6), ""
+
+
+def camera_prediction(model, exp):
+    detector = get_detector()
+    if detector is None:
         return None, "检测不可用"
     # Wake the capture loop only when Streamlit has processed the previous event.
     frame = CAMERA(key="camera", data=str(perf_counter_ns()), default={"frame": None},
@@ -211,31 +232,36 @@ def main():
     brand, picker = st.columns([1.5, 1], vertical_alignment="center")
     brand.html(f"""<div class="brand"><div>{hand("scissors", "#ffdc55")}</div>
       <section><h1>猜拳擂台</h1><span>石头 · 剪刀 · 布</span></section></div>""")
-    available = [name for name in EXPERIMENTS if (MODELS / f"{name}.pt").is_file()]
-    default = PREFERRED if PREFERRED in available else (available or list(EXPERIMENTS))[0]
+    source = st.session_state.get("input_source", "图片上传")
+    choices = list(EXPERIMENTS)
+    if source == "图片上传":
+        choices.insert(0, "photo_mlp")
+    available = [name for name in choices if (MODELS / f"{name}.pt").is_file()]
+    default = next((e for e in ("photo_mlp", PREFERRED) if e in available), (available or choices)[0])
     exp = picker.selectbox(
-        "识别模型", list(EXPERIMENTS), index=list(EXPERIMENTS).index(default),
+        "识别模型", choices, index=choices.index(default),
         format_func=lambda name: MODE_NAMES.get(name, name) + ("" if name in available else " · 缺少权重"),
-        key="model_choice",
+        key="model_choice" if source == "图片上传" else "camera_model_choice",
     )
     model = None
-    path = MODELS / f"{exp}.pt"
+    path = PHOTO_WEIGHTS if exp == "photo_mlp" else MODELS / f"{exp}.pt"
     try:
         stat = path.stat()
         with st.spinner("加载识别模型…"):
             model = load_model(exp, (stat.st_mtime_ns, stat.st_size))
     except FileNotFoundError:
         st.warning(f"尚未找到 models/{path.name}。请选择其他模型，或训练该组后刷新页面。")
-        st.code(f"python backend/train.py --exp {exp}", language="bash")
+        cmd = "python -m backend.train_photo" if exp == "photo_mlp" else f"python backend/train.py --exp {exp}"
+        st.code(cmd, language="bash")
     except Exception as exc:
         st.error(f"无法加载 {path.name}（{type(exc).__name__}）。请检查权重是否完整且与所选实验匹配。")
 
-    play_area(model, exp)
+    play_area(model, exp, source)
     st.html('<div class="rules">石头胜剪刀　 ·　 剪刀胜布　 ·　 布胜石头</div>')
 
 
 @st.fragment
-def play_area(model, exp):
+def play_area(model, exp, selected_source):
     # Camera events only refresh this area, without reloading the model and CSS.
     scoreboard()
     source, board = st.columns(2, gap="medium")
@@ -243,7 +269,10 @@ def play_area(model, exp):
     status = "等待出拳"
     with source, st.container(key="capture"):
         mode = st.segmented_control("输入方式", ["图片上传", "实时摄像头"], default="图片上传",
-                                    required=True, label_visibility="collapsed", width="stretch")
+                                    required=True, label_visibility="collapsed", width="stretch", key="input_source")
+        if mode != selected_source:
+            # Rebuild the picker when switching between the photo and video models.
+            st.rerun()
         try:
             if mode == "实时摄像头":
                 result, status = camera_prediction(model, exp)
@@ -255,20 +284,28 @@ def play_area(model, exp):
                     preview = image.copy()
                     preview.thumbnail((600, 600))
                     st.image(preview, width="stretch")
-                    if model is not None:
+                    if model is not None and exp == "photo_mlp":
+                        result, status = photo_prediction(model, image)
+                    elif model is not None:
                         result = predict(model, image)
         except (OSError, ValueError, IndexError, Image.DecompressionBombError):
             st.error("无法读取图片，请使用清晰的 JPG 或 PNG，像素总数不超过 2500 万。")
         except RuntimeError:
             st.error("本次推理未完成，请更换图片或模型重试。")
-        st.caption("请将手放在画面中央，尽量使用纯色浅背景。" if mode == "图片上传"
-                   else "只伸一只手，露出手腕和指尖。握紧拳头或用食指与中指比 V，保持半秒。")
+        if mode == "实时摄像头":
+            st.caption("只伸一只手，露出手腕和指尖。握紧拳头或用食指与中指比 V，保持半秒。")
+        elif exp == "photo_mlp":
+            st.caption("请拍入一只完整的手，露出手腕和指尖。手太小时可先裁去多余背景。")
+        else:
+            st.caption("当前模型直接识别整张图。手机照片推荐选择「实拍照片 · 关键点 MLP」。")
 
     with board, st.container(key="battle"):
         player = recognition(result, status)
         duel(player)
         if mode == "实时摄像头":
             st.caption("实时分数结合手部关键点和所选模型。对战区保留上一局结果。")
+        elif exp == "photo_mlp":
+            st.caption("自训 MLP 根据手部关键点分类，耗时包含手部定位。")
 
 
 if __name__ == "__main__":

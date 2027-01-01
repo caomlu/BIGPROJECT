@@ -28,7 +28,7 @@
 
 ### 2.2 前后端如何衔接
 
-上传图片直接使用所选分类器。实拍中出现背景干扰、石头和剪刀混淆及空画面误判后，摄像头改用 [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/python) 定位单手，裁去外围背景，结合手指姿态与分类器分数，在最近三帧中至少两次一致才确认。没有检测到手时暂停对战。下文四组实验均评估原分类器，未计入摄像头辅助处理。
+上传照片时，默认由 [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/python) 提取 21 个手部关键点，再由自训 MLP 根据 25 个几何特征分类。也可切换到原四组整图分类器。摄像头沿用手部定位、背景处理与姿态加权，在最近三帧中至少两次一致才确认。下文四组实验均评估原图像分类器，[照片 MLP 单独评估](integration.md#手机照片识别)。
 
 <img src="cases/camera.png" alt="虚拟摄像头演示，第一局玩家剪刀负于电脑石头，下一帧识别为布" width="420">
 

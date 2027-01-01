@@ -34,6 +34,27 @@ CASES = [
 TEST = ROOT / "data/images/rps-test-set"
 
 
+def check_photos(page):
+    picker = page.get_by_role("combobox", name="识别模型")
+    expect(picker).to_have_value("实拍照片 · 关键点 MLP")
+    field = page.locator('input[type="file"]')
+    start = page.get_by_role("button", name="开始对战")
+    for label in ("scissors", "rock", "paper"):
+        with Image.open(TEST / label / f"test{label}01-00.png") as image:
+            portrait = ImageOps.pad(image.convert("RGB"), (720, 960), color="#ccbca4")
+            buf = io.BytesIO()
+            portrait.save(buf, "JPEG", quality=90)
+        field.set_input_files({"name": f"{label}.jpg", "mimeType": "image/jpeg", "buffer": buf.getvalue()})
+        expect(page.locator(".result strong")).to_have_text(LABELS[label], timeout=25000)
+        expect(start).to_be_enabled()
+    empty = io.BytesIO()
+    Image.new("RGB", (720, 960), "#aaaaaa").save(empty, "PNG")
+    field.set_input_files({"name": "empty.png", "mimeType": "image/png", "buffer": empty.getvalue()})
+    expect(page.locator(".result strong")).to_have_text("未检测到完整手势")
+    expect(start).to_be_disabled()
+    print("Portrait uploads and no-hand rejection passed", flush=True)
+
+
 def video_fixture(path):
     # Include an empty interval to verify that the previous gesture is cleared.
     with path.open("wb") as video:
@@ -138,6 +159,8 @@ def main():
             page = browser.new_page(viewport={"width": 1190, "height": 770}, locale="en-US")
             page.set_default_timeout(15000)
             page.goto(f"http://127.0.0.1:{args.port}")
+            if (MODELS / "photo_mlp.pt").is_file():
+                check_photos(page)
             check_uploads(page, args.screenshots)
             check_camera(page, args.screenshots)
             print("Browser integration passed")
