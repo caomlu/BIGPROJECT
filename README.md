@@ -66,7 +66,50 @@ python backend/data_preprocess.py
 
 ## 训练
 
-待补充训练命令和参数说明。
+在项目根目录打开 Git Bash。若已使用本机的 `.venv`，只需激活环境。新环境可按下面的命令安装本次实验使用的版本（Windows、Python 3.13、CPU）。
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate
+python -m pip install torch==2.8.0 torchvision==0.23.0 pillow==13.0.0 numpy==2.6.0 matplotlib==3.11.2 scikit-learn==1.10.0
+```
+
+确认 `data/splits.csv` 和其中指向的图片存在后运行
+
+```bash
+python backend/train.py --exp all
+python backend/evaluate.py --exp all
+```
+
+也可单独运行一组。将下方的 `exp1_baseline` 换为表中任一实验名即可。
+
+```bash
+python backend/train.py --exp exp1_baseline
+python backend/evaluate.py --exp exp1_baseline
+```
+
+| 实验名 | 模型及训练范围 | 训练增强 | 学习率 |
+| --- | --- | --- | ---: |
+| exp1_baseline | 三层卷积 CNN，全部参数 | 关 | 0.001 |
+| exp2_transfer | MobileNetV2，末端卷积块和新分类头 | 关 | 0.001 |
+| exp3_augment | 与基线相同的 CNN | 开 | 0.001 |
+| exp4_lr | 与基线相同的 CNN | 关 | 0.0003 |
+
+四组使用相同的样本顺序和划分、随机种子 42、96 × 96 RGB 输入、ImageNet 均值和标准差、交叉熵、AdamW（权重衰减 0.0001）、批量 64 和 10 轮训练。每轮记录按样本加权的损失和准确率。选择验证准确率最高的权重，平局时取验证损失较低者。训练过程不读取测试图片。
+
+迁移组首次训练时由 torchvision 获取 MobileNetV2 的 `IMAGENET1K_V2` 权重，缓存于 `models/hub/checkpoints/`。冻结部分的批归一化统计量保持固定。迁移组同时更换网络结构和初始化方式，比较的是整套迁移方案。增强组和学习率组各自只更改基线的一项设置。
+
+## 测试与结果
+
+评估脚本从 `models/<实验名>.pt` 重新加载最优权重，并核对划分索引摘要和标签顺序。按三类等权计算宏平均 Precision、Recall 和 F1。混淆矩阵行是真实类别，列是预测类别。
+
+默认使用 CPU、6 个 PyTorch 计算线程。以 batch 1 预热 20 次后，逐张计时并在全部 372 张测试图片上取均值。计时仅覆盖前向推理，排除解码、变换、传输和类别选择。机器负载会影响耗时。若使用支持 CUDA 的 PyTorch，可在训练和评估命令中同时指定 `--device cuda`。
+
+- [全部实验汇总](experiments/results_summary.csv)中的分类指标为 0 到 1 的小数，单张推理时间单位为毫秒。
+- `experiments/<实验名>_history.csv` 和 `*_curves.png` 记录训练及验证曲线。
+- `experiments/<实验名>_predictions.csv` 和 `*_confusion_matrix.png` 记录逐图预测、耗时和混淆矩阵。
+- 重新训练后请重新运行对应评估。完整横向比较使用 `--exp all`，以便统一计时环境。
+- [离线加载示例](models/README.md)说明如何读取最佳权重和类别映射。
 
 ## 运行方式
 
