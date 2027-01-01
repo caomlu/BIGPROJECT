@@ -1,6 +1,6 @@
 # 基于手势识别的石头剪刀布互动游戏
 
-本项目研究如何把一张手势图分类为石头、布或剪刀，供人机对局使用。当前版本支持**数据准备、四组实验、离线评估和单图预测**。摄像头采集、游戏界面和对局计分尚未接入。
+上传手势图片或开启摄像头，就能在 [Streamlit 猜拳擂台](#启动猜拳擂台)中与电脑对战。页面支持切换四组模型，展示石头、剪刀、布的预测概率、推理耗时和比分。仓库还提供数据准备、训练和离线评估脚本。
 
 [课程报告](docs/report.md) · [四组实验结果](experiments/results_summary.csv) · [数据索引说明](data/README.md) · [权重加载说明](models/README.md)
 
@@ -18,7 +18,7 @@
 | `models/` | 本地最优权重、迁移学习缓存，版本库只保留说明 |
 | `experiments/` | 数据图、四组曲线、混淆矩阵、逐轮历史、逐图预测和指标汇总 |
 | `docs/report.md` | 课程报告、案例分析、参考资料及待填写的附录 |
-| `frontend/` | 预留的游戏前端目录 |
+| `frontend/` | `app.py` 负责模型选择、推理和对战，`camera.js` 采集视频帧，`hands.py` 和 `style.css` 绘制手势与页面 |
 
 ## 环境依赖
 
@@ -35,9 +35,10 @@ cd BIGPROJECT
 python -m venv .venv
 source .venv/Scripts/activate
 python -m pip install torch==2.8.0 torchvision==0.23.0 pillow==13.0.0 numpy==2.6.0 matplotlib==3.11.2 scikit-learn==1.10.0
+python -m pip install streamlit==1.69.0
 ```
 
-以上是本次离线实验使用的直接依赖。[requirements.txt](requirements.txt) 另含 OpenCV、Streamlit 等预留依赖，若需安装完整清单可运行 `python -m pip install -r requirements.txt`。单独做数据准备只需 Python 3.11+ 与 Pillow 10.1+，脚本直接使用原始 ZIP，无需安装 TensorFlow。
+以上命令安装实验和游戏所需的直接依赖。已有训练环境时只需补装 Streamlit。若需安装[完整清单](requirements.txt)，可运行 `python -m pip install -r requirements.txt`。单独做数据准备只需 Python 3.11+ 与 Pillow 10.1+，脚本直接使用原始 ZIP，无需安装 TensorFlow。
 
 ## 数据准备
 
@@ -83,6 +84,21 @@ python backend/train.py --exp exp3_augment
 迁移组首次训练需要联网获取 [torchvision 的 MobileNetV2 IMAGENET1K_V2](https://docs.pytorch.org/vision/0.23/models/generated/torchvision.models.mobilenet_v2.html)。如需离线训练，可预先将[官方预训练文件](https://download.pytorch.org/models/mobilenet_v2-7ebf99e0.pth)放入 `models/hub/checkpoints/`，保留原名。它用于初始化迁移组。直接推理需要本项目训练出的三分类 `.pt` 文件。
 
 ## 运行方式
+
+### 启动猜拳擂台
+
+在 `models/` 下放入至少一组本项目生成的权重，例如 `exp3_augment.pt`。已有权重时可直接在仓库根目录运行，无需下载数据集。
+
+```bash
+streamlit run frontend/app.py
+```
+
+1. 在浏览器打开 [本地页面](http://localhost:8501)。页面优先选择增强 CNN，缺少该权重时选用第一组已有权重。选中缺失或损坏的模型时，页面会提示原因并禁用对战。
+2. 上传 JPG 或 PNG（不超过 10 MB、2500 万像素）。如果本地有测试集，也可点击「随机试一张示例」。保留同一张图切换模型，即可比较三类概率和 CPU 前向推理耗时。
+3. 也可选择「实时摄像头」，点击「开启摄像头」并允许浏览器访问。请使用 localhost、127.0.0.1 或 HTTPS。浏览器约每 650 毫秒向 Streamlit 服务发送一张居中裁剪的画面，应用不将照片或视频帧写入数据集。用完可点击「关闭摄像头」。
+4. 确认识别结果后点击「开始对战」。电脑随机出拳，每次点击只结算一局。对战区保留上一局的双方手势，顶部累计本次会话的胜、平、负场次。点击「清零」可重置比分。
+
+模型只认识三种手势，画面中没有手时也会给出分类。建议使用浅色背景，让一只手完整地出现在画面中央。
 
 ### 评估已有模型
 

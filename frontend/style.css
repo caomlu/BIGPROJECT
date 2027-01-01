@@ -1,0 +1,75 @@
+/* Local styles for the Streamlit game. */
+.stApp {background:#f6f6ef;color:#20233f;font-family:"Microsoft YaHei",sans-serif}
+header[data-testid="stHeader"] {background:transparent;height:0}
+[data-testid="stToolbar"] {display:none}
+.stMainBlockContainer {max-width:1050px;padding:22px 28px 24px}
+.stApp button,.stApp [data-testid="stWidgetLabel"] p {font-weight:650}
+.brand,.scores,.line,.prob,.duel,.poster {display:flex;align-items:center}
+.brand {gap:15px}
+.brand>div {display:grid;place-items:center;background:#6157e9;width:68px;height:68px;
+ border:2px solid #20233f;border-radius:19px;box-shadow:3px 3px #20233f;transform:rotate(-7deg)}
+.brand .gesture {width:56px;height:56px}
+.stApp .brand h1 {font:900 34px/1.25 "Microsoft YaHei",sans-serif;letter-spacing:2px;color:#20233f;padding:0;margin:0}
+.brand span {font-size:14px;color:#585b72;font-weight:650;letter-spacing:3px}
+.st-key-model_choice [data-baseweb="select"]>div {border:1.5px solid #cacada;background:#fff;color:#20233f;border-radius:12px}
+.st-key-model_choice label,.st-key-model_choice svg {color:#20233f}
+.st-key-scoreboard {background:#222640;color:white;border-radius:18px;padding:13px 20px;margin:6px 0}
+.scores {justify-content:space-between;gap:10px;padding-right:16px;color:white}
+.scores strong {color:#ffe16b;font-size:17px;white-space:nowrap}
+.scores span {display:flex;align-items:center;gap:12px;font-size:14px;white-space:nowrap}
+.scores b {font:800 26px/1.1 Arial;color:white}
+.st-key-scoreboard button {color:white;background:#363b58;border:1px solid #505571;border-radius:10px}
+.st-key-scoreboard button:hover {background:#484e70;color:white}
+.st-key-capture,.st-key-battle {background:#fff;border:1.5px solid #dedee7;border-radius:22px;
+ padding:22px;box-shadow:0 4px 0 #e3e3e8}
+.st-key-capture button[role="radio"] {color:#292944;background:#f1f1f9;border-color:#d6d6e3}
+.st-key-capture button[role="radio"][aria-checked="true"] {
+ background:#5e55db;color:white;border-color:#5e55db}
+.st-key-capture [data-testid="stFileUploaderDropzone"] {background:#f6f6fb;border:1.5px dashed #b4b5c9;color:#20233f;
+ border-radius:14px;min-height:84px}
+.st-key-capture [data-testid="stFileUploaderDropzone"] small,.st-key-capture [data-testid="stCaptionContainer"] p {color:#656980}
+.st-key-capture button {background:white;color:#252945;border-color:#d4d5e4}
+.st-key-capture [data-testid="stImage"] img {height:245px;object-fit:contain;border-radius:14px;background:#f6f6fb}
+.poster {justify-content:center;position:relative;gap:3%;height:196px;border-radius:16px;overflow:hidden;
+ background:radial-gradient(#d8d7f2 1px,transparent 1.3px) center / 14px 14px,#f0efff}
+.poster .gesture {width:25%;height:auto;filter:drop-shadow(0 5px 0 #28224425)}
+.poster .gesture:first-of-type {transform:rotate(-18deg) translateY(12px)}
+.poster .gesture:nth-of-type(2) {transform:translateY(-12px) scale(1.13)}
+.poster .gesture:last-of-type {transform:rotate(18deg) translateY(12px)}
+.poster i {position:absolute;left:12%;top:6%;font-size:29px;color:#6960e2}
+.poster i:last-child {top:auto;bottom:4%;left:75%}
+.line {gap:12px;margin-bottom:16px;font-size:15px;font-weight:600}
+.line strong {font-size:23px;font-weight:800;color:#5548cc}
+.line small {margin-left:auto;color:#60637e;font:600 13px/1.5 "Microsoft YaHei",sans-serif}
+.prob {gap:14px;font-size:15px;margin-top:12px;font-weight:600}
+.prob b {font:600 15px Arial;min-width:60px;text-align:right}
+.track {height:12px;border-radius:10px;background:#ededf5;flex:1;overflow:hidden}
+.track div {height:100%;background:#a5a3d1;transition:width .2s}
+.best .track div {background:#6757e4}
+.best {color:#5141bf}
+.duel {background:#f5f4fb;border-radius:18px;justify-content:space-evenly;min-height:153px;padding:10px 0;
+ margin-top:5px;text-align:center}
+.duel>div {display:flex;align-items:center;flex-direction:column;gap:8px;flex:1}
+.duel .gesture,.unknown {width:76px;height:76px}
+.unknown {display:grid;place-items:center;background:#e5e4f2;border:2px dashed #bab9d0;
+ color:#787996;border-radius:50%;font:800 36px Arial}
+.duel b {font-size:14px}
+.versus em {font:italic 1000 30px Arial;color:#6156d6;letter-spacing:-2px}
+.versus strong {font-size:14px;white-space:nowrap}
+.st-key-battle button[kind="primary"] {height:54px;color:#20233f;background:#ffdc55;border:2px solid #20233f;
+ border-radius:14px;box-shadow:0 3px #20233f}
+.st-key-battle button[kind="primary"] p {font-size:18px;font-weight:800;letter-spacing:2px}
+.st-key-battle button[kind="primary"]:hover {background:#ffe884}
+.st-key-battle button[kind="primary"]:disabled {background:#edecf3;color:#848398;box-shadow:none;border-color:#dedee9}
+.rules {text-align:center;color:#62647a;font-weight:600;font-size:14px;padding:6px 0 0}
+@media(max-width:720px){
+ .stMainBlockContainer {padding:20px 12px}
+ .st-key-capture,.st-key-battle {padding:16px}
+ .st-key-scoreboard {padding:12px 16px}
+ .scores,.scores span {gap:5px;padding:0}
+ .scores b {font-size:21px}
+ .line {gap:7px}
+ .line strong {font-size:19px}
+ .line small {font-size:12px}
+ .duel b,.versus strong {font-size:12px}
+}
