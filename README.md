@@ -1,72 +1,35 @@
 # 基于手势识别的石头剪刀布互动游戏
 
-本项目计划通过摄像头识别石头、剪刀、布三种手势，与电脑进行互动游戏，并记录模型识别效果。
+本项目研究如何把一张手势图分类为石头、布或剪刀，供人机对局使用。当前版本支持**数据准备、四组实验、离线评估和单图预测**。摄像头采集、游戏界面和对局计分尚未接入。
 
-## 技术栈
+[课程报告](docs/report.md) · [四组实验结果](experiments/results_summary.csv) · [数据索引说明](data/README.md) · [权重加载说明](models/README.md)
 
-- PyTorch、torchvision 用于模型训练与推理
-- OpenCV 用于图像采集与处理
-- Streamlit 用于交互界面
-- NumPy、scikit-learn、Pandas、Matplotlib 用于数据处理与实验分析
-- 使用 TensorFlow Datasets 收录的手势数据，Pillow 负责图像处理和绘图
+在官方 372 张测试图上，增强组 CNN 识别正确 359 张，准确率 **96.51%**。图片来自白底渲染数据集，实拍表现仍需独立验证。
 
-## 目录结构
+## 目录说明
 
-```text
-backend/          后端与识别逻辑
-frontend/         交互界面
-data/             数据集说明及本地数据
-models/           权重说明及本地权重
-experiments/      实验记录与结果
-docs/report.md    课程报告骨架
-requirements.txt  Python 依赖
-```
+| 路径 | 用途 |
+| --- | --- |
+| `backend/data_preprocess.py` | 下载并校验数据、按序列划分、生成样本预览和类别统计 |
+| `backend/experiment_data.py` | 读取同一份划分索引，检查重复与跨集合序列，提供训练样本 |
+| `backend/model.py` | 浅层 CNN、MobileNetV2、实验设置、预处理及权重加载 |
+| `backend/train.py`、`backend/evaluate.py` | 训练选模、测试集评估及结果导出 |
+| `data/` | 本地压缩包、图片和 `splits.csv`，版本库只保留说明 |
+| `models/` | 本地最优权重、迁移学习缓存，版本库只保留说明 |
+| `experiments/` | 数据图、四组曲线、混淆矩阵、逐轮历史、逐图预测和指标汇总 |
+| `docs/report.md` | 课程报告、案例分析、参考资料及待填写的附录 |
+| `frontend/` | 预留的游戏前端目录 |
 
 ## 环境依赖
 
-数据预处理使用 Python 3.11+ 和 Pillow 10.1+。单独运行这一步只需安装 Pillow。
+以下命令在 Windows 的 Git Bash 中执行。已有仓库时直接进入仓库根目录。首次获取项目可运行
 
 ```bash
-python -m pip install "Pillow>=10.1"
+git clone https://github.com/caomlu/BIGPROJECT.git
+cd BIGPROJECT
 ```
 
-## 数据准备
-
-选用 [TensorFlow Datasets 的 rock_paper_scissors 3.0.0](https://www.tensorflow.org/datasets/catalog/rock_paper_scissors)。
-原始数据为 Laurence Moroney 制作的 300 × 300 白底 CGI 手势图。
-[作者的数据集页面](https://laurencemoroney.com/datasets.html)在 Rock Paper Scissors Dataset 一节标注
-[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)。使用时请保留作者署名、来源与许可链接，注明图片改动。下方增强图对原图做了几何和亮度变换。
-
-在仓库根目录执行
-
-```bash
-python backend/data_preprocess.py
-```
-
-脚本直接下载 [TFDS 构建器](https://github.com/tensorflow/datasets/blob/master/tensorflow_datasets/datasets/rock_paper_scissors/rock_paper_scissors_dataset_builder.py)
-使用的[训练包](https://storage.googleapis.com/download.tensorflow.org/data/rps.zip)和[测试包](https://storage.googleapis.com/download.tensorflow.org/data/rps-test-set.zip)，
-按 [TFDS 校验表](https://github.com/tensorflow/datasets/blob/master/tensorflow_datasets/datasets/rock_paper_scissors/checksums.tsv)核对 SHA-256。
-首次下载约 220 MiB，之后复用 `data/raw/` 下的压缩包。也可以手动将两个 ZIP 原名放入该目录后离线运行。
-
-保留官方测试集。对官方训练集按类别分组，用固定种子 42 为每类留出一整段渲染序列做验证，避免将同一序列的相邻帧随机分散到训练集和验证集。
-按解码后的 RGB 像素去重，检查三组之间的路径、像素哈希和来源序列是否有交集。该检查无法排除不同序列中的相似姿势，也不能证明渲染人物身份互斥。
-
-本次共核对 2,892 张原图，三个集合两两之间的重复路径、相同 RGB 像素和同源序列均为 0。
-
-| 集合 | 石头 | 剪刀 | 布 | 合计 |
-| --- | ---: | ---: | ---: | ---: |
-| train | 720 | 720 | 720 | 2,160 |
-| val | 120 | 120 | 120 | 360 |
-| test | 124 | 124 | 124 | 372 |
-
-后续按 [索引说明](data/README.md)读取 `data/splits.csv`。仅对训练图片调用 `augment`，增强示例不计入样本数。
-
-- [训练样本增强对照图](experiments/augmented_samples.png)
-- [各集合类别分布图](experiments/class_distribution.png)
-
-## 训练
-
-在项目根目录打开 Git Bash。若已使用本机的 `.venv`，只需激活环境。新环境可按下面的命令安装本次实验使用的版本（Windows、Python 3.13、CPU）。
+本次实验使用 Python 3.13 和 CPU。首次安装时创建虚拟环境，后续打开终端只需再次执行激活命令。
 
 ```bash
 python -m venv .venv
@@ -74,43 +37,89 @@ source .venv/Scripts/activate
 python -m pip install torch==2.8.0 torchvision==0.23.0 pillow==13.0.0 numpy==2.6.0 matplotlib==3.11.2 scikit-learn==1.10.0
 ```
 
-确认 `data/splits.csv` 和其中指向的图片存在后运行
+以上是本次离线实验使用的直接依赖。[requirements.txt](requirements.txt) 另含 OpenCV、Streamlit 等预留依赖，若需安装完整清单可运行 `python -m pip install -r requirements.txt`。单独做数据准备只需 Python 3.11+ 与 Pillow 10.1+，脚本直接使用原始 ZIP，无需安装 TensorFlow。
+
+## 数据准备
+
+选用 [TensorFlow Datasets 收录的 rock_paper_scissors 3.0.0](https://www.tensorflow.org/datasets/catalog/rock_paper_scissors)。原始图像为 Laurence Moroney 制作的 300 × 300 白底 CGI 手势图。[作者页面](https://laurencemoroney.com/datasets.html)的 Rock Paper Scissors Dataset 一节标注 [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)。使用时保留署名、来源与许可链接，注明图片改动。
 
 ```bash
+python backend/data_preprocess.py
+```
+
+脚本下载 [TFDS 构建器](https://github.com/tensorflow/datasets/blob/master/tensorflow_datasets/datasets/rock_paper_scissors/rock_paper_scissors_dataset_builder.py)使用的[训练包 rps.zip](https://storage.googleapis.com/download.tensorflow.org/data/rps.zip) 和[测试包 rps-test-set.zip](https://storage.googleapis.com/download.tensorflow.org/data/rps-test-set.zip)，按 [TFDS 校验表](https://github.com/tensorflow/datasets/blob/master/tensorflow_datasets/datasets/rock_paper_scissors/checksums.tsv)核对 SHA-256。首次下载约 220 MiB。也可把两个 ZIP 原名放在 `data/raw/` 中离线处理。
+
+输出为 `data/images/` 和 [索引说明](data/README.md)中约定的 `data/splits.csv`。已有完整图片和对应索引时可跳过这一步。官方测试集保留不变，按种子 42 从官方训练集每类留出一整段渲染序列做验证。三个集合间未发现相同路径、相同 RGB 像素或相同来源序列。
+
+| 集合 | 石头 | 布 | 剪刀 | 合计 |
+| --- | ---: | ---: | ---: | ---: |
+| train | 720 | 720 | 720 | 2,160 |
+| val | 120 | 120 | 120 | 360 |
+| test | 124 | 124 | 124 | 372 |
+
+查看[类别分布](experiments/class_distribution.png)和[增强样本](experiments/augmented_samples.png)。增强预览对原图做了旋转、水平翻转、缩放和亮度变换，不增加索引行数。
+
+## 训练与权重获取
+
+仓库不分发原始数据和 `.pt` 权重。完成数据准备后，可从头训练全部实验，也可只训练需要的一组。下列命令二选一。
+
+```bash
+# 复现全部四组
 python backend/train.py --exp all
-python backend/evaluate.py --exp all
+
+# 或者只训练本次测试表现最好的增强组
+python backend/train.py --exp exp3_augment
 ```
 
-也可单独运行一组。将下方的 `exp1_baseline` 换为表中任一实验名即可。
+| --exp 参数 | 模型及训练范围 | 训练增强 | 学习率 | 测试准确率 |
+| --- | --- | --- | ---: | ---: |
+| exp1_baseline | 三层卷积 CNN，全部参数 | 关闭 | 0.001 | 87.63% |
+| exp2_transfer | MobileNetV2，末端卷积块和新分类头 | 关闭 | 0.001 | 88.71% |
+| exp3_augment | 与基线相同的 CNN | 开启 | 0.001 | **96.51%** |
+| exp4_lr | 与基线相同的 CNN | 关闭 | 0.0003 | 83.87% |
 
-```bash
-python backend/train.py --exp exp1_baseline
-python backend/evaluate.py --exp exp1_baseline
-```
+统一使用 96 × 96 RGB、ImageNet 标准化、交叉熵、AdamW、权重衰减 0.0001、批量 64、随机种子 42，训练 10 轮。验证准确率最高的权重保存为 `models/<实验名>.pt`，同分时取验证损失较低的一轮。
 
-| 实验名 | 模型及训练范围 | 训练增强 | 学习率 |
-| --- | --- | --- | ---: |
-| exp1_baseline | 三层卷积 CNN，全部参数 | 关 | 0.001 |
-| exp2_transfer | MobileNetV2，末端卷积块和新分类头 | 关 | 0.001 |
-| exp3_augment | 与基线相同的 CNN | 开 | 0.001 |
-| exp4_lr | 与基线相同的 CNN | 关 | 0.0003 |
-
-四组使用相同的样本顺序和划分、随机种子 42、96 × 96 RGB 输入、ImageNet 均值和标准差、交叉熵、AdamW（权重衰减 0.0001）、批量 64 和 10 轮训练。每轮记录按样本加权的损失和准确率。选择验证准确率最高的权重，平局时取验证损失较低者。训练过程不读取测试图片。
-
-迁移组首次训练时由 torchvision 获取 MobileNetV2 的 `IMAGENET1K_V2` 权重，缓存于 `models/hub/checkpoints/`。冻结部分的批归一化统计量保持固定。迁移组同时更换网络结构和初始化方式，比较的是整套迁移方案。增强组和学习率组各自只更改基线的一项设置。
-
-## 测试与结果
-
-评估脚本从 `models/<实验名>.pt` 重新加载最优权重，并核对划分索引摘要和标签顺序。按三类等权计算宏平均 Precision、Recall 和 F1。混淆矩阵行是真实类别，列是预测类别。
-
-默认使用 CPU、6 个 PyTorch 计算线程。以 batch 1 预热 20 次后，逐张计时并在全部 372 张测试图片上取均值。计时仅覆盖前向推理，排除解码、变换、传输和类别选择。机器负载会影响耗时。若使用支持 CUDA 的 PyTorch，可在训练和评估命令中同时指定 `--device cuda`。
-
-- [全部实验汇总](experiments/results_summary.csv)中的分类指标为 0 到 1 的小数，单张推理时间单位为毫秒。
-- `experiments/<实验名>_history.csv` 和 `*_curves.png` 记录训练及验证曲线。
-- `experiments/<实验名>_predictions.csv` 和 `*_confusion_matrix.png` 记录逐图预测、耗时和混淆矩阵。
-- 重新训练后请重新运行对应评估。完整横向比较使用 `--exp all`，以便统一计时环境。
-- [离线加载示例](models/README.md)说明如何读取最佳权重和类别映射。
+迁移组首次训练需要联网获取 [torchvision 的 MobileNetV2 IMAGENET1K_V2](https://docs.pytorch.org/vision/0.23/models/generated/torchvision.models.mobilenet_v2.html)。如需离线训练，可预先将[官方预训练文件](https://download.pytorch.org/models/mobilenet_v2-7ebf99e0.pth)放入 `models/hub/checkpoints/`，保留原名。它用于初始化迁移组。直接推理需要本项目训练出的三分类 `.pt` 文件。
 
 ## 运行方式
 
-待补充启动命令和操作说明。
+### 评估已有模型
+
+按本机已有的权重选择命令。若只训练了增强组，请只运行第二条。评估需要预处理时生成的同一份数据索引与测试图片。
+
+```bash
+python backend/evaluate.py --exp all
+python backend/evaluate.py --exp exp3_augment
+```
+
+训练和评估默认使用 CPU。已安装支持 CUDA 的 PyTorch 时，可在两条命令中均追加 `--device cuda`。比较耗时请在同一设备使用 `--exp all`。运行会更新对应的实验文件。
+
+### 预测一张图片
+
+以下示例在仓库根目录的 Git Bash 中执行，使用增强组权重和一张已解压的测试图。将路径替换为本地手势图片即可预测自己的图片。只做单图推理时，准备好[相应权重](models/README.md)和图片即可，无需重新生成索引。
+
+```bash
+python - <<'PY'
+import torch
+from PIL import Image
+from backend.model import load_checkpoint
+
+model, transform, info = load_checkpoint("models/exp3_augment.pt")
+with Image.open("data/images/rps-test-set/paper/testpaper03-00.png") as image:
+    x = transform(image.convert("RGB")).unsqueeze(0)
+with torch.inference_mode():
+    scores = model(x).softmax(dim=1)[0]
+index = scores.argmax().item()
+print(info["classes"][index], f"{scores[index].item():.2%}")
+PY
+```
+
+输出为类别和该类别的 softmax 得分。类别顺序为 `rock`（石头）、`paper`（布）、`scissors`（剪刀）。用本次 E3 权重时，[逐图记录](experiments/exp3_augment_predictions.csv)中这张图片的预测为 `paper`。
+
+## 查看结果与导出报告
+
+- [汇总表](experiments/results_summary.csv)记录训练配置、最佳轮次、准确率、宏平均精确率、召回率、F1 和单图耗时。分类指标使用 0–1 的小数。
+- 每组的 `*_history.csv` 和 `*_curves.png` 记录训练及验证过程。`*_predictions.csv` 和 `*_confusion_matrix.png` 记录测试结果，混淆矩阵的行表示真实类别，列表示预测类别。
+- 单图耗时以毫秒计，使用 6 个 CPU 线程，预热 20 次后对全部测试图逐张计时，仅覆盖模型前向计算。
+- 在支持 Markdown 表格、HTML 分页和本地图片的工具中打开 [docs/report.md](docs/report.md)，保留与 `experiments/` 的相对路径。使用 A4 纵向导出 PDF。交稿前替换界面截图占位，核实 AI 使用情况，并填写成员实际贡献。
