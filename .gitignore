@@ -1,7 +1,11 @@
-.venv/
+/data/*
+!/data/README.md
+/models/*
+!/models/README.md
 __pycache__/
-*.py[cod]
-data/
-artifacts/
-.streamlit/secrets.toml
-.DS_Store
+*.pyc
+.venv/
+venv/
+.idea/
+*.log
+/experiments/runs/
