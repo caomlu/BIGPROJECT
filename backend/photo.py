@@ -1,4 +1,4 @@
-"""Hand features and a trained classifier for uploaded photos."""
+"""Hand features and a trained classifier shared by photos and live video."""
 import numpy as np
 import torch
 from PIL import Image, ImageOps
@@ -56,11 +56,23 @@ def load_photo(path=WEIGHTS):
     return net.eval(), state["mean"], state["scale"], state["classes"]
 
 
-@torch.inference_mode()
 def photo_scores(detector, image, bundle):
     pts, status = locate_photo(detector, image)
     if pts is None:
         return None, status
+    return landmark_scores(pts, bundle)
+
+
+def camera_mlp_scores(detector, frame, bundle):
+    """Use one detection per square frame. The next frame provides a fresh retry."""
+    pts, status = detector.locate(frame)
+    if pts is None:
+        return None, status
+    return landmark_scores(pts, bundle)
+
+
+@torch.inference_mode()
+def landmark_scores(pts, bundle):
     net, mean, scale, labels = bundle
     x = (features(pts) - mean) / scale
     probs = net(x.unsqueeze(0))[0].softmax(0)

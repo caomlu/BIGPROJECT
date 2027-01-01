@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from backend.model import EXPERIMENTS, MODELS, load_checkpoint
 from backend.live import HandDetector, StableGesture, live_scores
-from backend.photo import WEIGHTS as PHOTO_WEIGHTS, load_photo, photo_scores
+from backend.photo import WEIGHTS as PHOTO_WEIGHTS, camera_mlp_scores, load_photo, photo_scores
 from frontend.hands import hand, poster
 
 NAMES = {"rock": "石头", "scissors": "剪刀", "paper": "布"}
@@ -30,6 +30,11 @@ MODE_NAMES = {
     "exp4_lr": "低学习率 CNN",
 }
 PREFERRED = "exp3_augment"
+CAMERA_NAMES = {
+    "photo_mlp": "自训关键点 MLP",
+    **{name: f"融合 · {MODE_NAMES.get(name, name)}" for name in EXPERIMENTS},
+    PREFERRED: "原方案 · 增强 CNN 融合",
+}
 CAMERA = st.components.v2.component(
     "rps_live_camera",
     html="""<div class="camera">
@@ -50,7 +55,7 @@ CAMERA = st.components.v2.component(
 )
 
 
-@st.cache_resource(max_entries=4, show_spinner=False)
+@st.cache_resource(max_entries=5, show_spinner=False)
 def load_model(exp, revision):
     # The modification time and size invalidate this cache after retraining.
     if exp == "photo_mlp":
@@ -170,7 +175,10 @@ def camera_prediction(model, exp):
     raw = base64.b64decode(frame["image"].split(",", 1)[1], validate=True)
     image = read_image(raw)
     start = perf_counter_ns()
-    scores, status = live_scores(detector, image, lambda crop: predict(model, crop))
+    if exp == "photo_mlp":
+        scores, status = camera_mlp_scores(detector, image, model)
+    else:
+        scores, status = live_scores(detector, image, lambda crop: predict(model, crop))
     stable = st.session_state.tracking.update(frame["id"], scores)
     elapsed = (perf_counter_ns() - start) / 1e6
     if stable is None:
@@ -232,15 +240,15 @@ def main():
     brand, picker = st.columns([1.5, 1], vertical_alignment="center")
     brand.html(f"""<div class="brand"><div>{hand("scissors", "#ffdc55")}</div>
       <section><h1>猜拳擂台</h1><span>石头 · 剪刀 · 布</span></section></div>""")
-    source = st.session_state.get("input_source", "图片上传")
-    choices = list(EXPERIMENTS)
-    if source == "图片上传":
-        choices.insert(0, "photo_mlp")
+    initial_source = "实时摄像头" if st.query_params.get("mode") == "camera" else "图片上传"
+    source = st.session_state.get("input_source", initial_source)
+    choices = ["photo_mlp", *EXPERIMENTS]
+    names = CAMERA_NAMES if source == "实时摄像头" else MODE_NAMES
     available = [name for name in choices if (MODELS / f"{name}.pt").is_file()]
     default = next((e for e in ("photo_mlp", PREFERRED) if e in available), (available or choices)[0])
     exp = picker.selectbox(
         "识别模型", choices, index=choices.index(default),
-        format_func=lambda name: MODE_NAMES.get(name, name) + ("" if name in available else " · 缺少权重"),
+        format_func=lambda name: names.get(name, name) + ("" if name in available else " · 缺少权重"),
         key="model_choice" if source == "图片上传" else "camera_model_choice",
     )
     model = None
@@ -256,19 +264,19 @@ def main():
     except Exception as exc:
         st.error(f"无法加载 {path.name}（{type(exc).__name__}）。请检查权重是否完整且与所选实验匹配。")
 
-    play_area(model, exp, source)
+    play_area(model, exp, source, initial_source)
     st.html('<div class="rules">石头胜剪刀　 ·　 剪刀胜布　 ·　 布胜石头</div>')
 
 
 @st.fragment
-def play_area(model, exp, selected_source):
+def play_area(model, exp, selected_source, initial_source):
     # Camera events only refresh this area, without reloading the model and CSS.
     scoreboard()
     source, board = st.columns(2, gap="medium")
     result = None
     status = "等待出拳"
     with source, st.container(key="capture"):
-        mode = st.segmented_control("输入方式", ["图片上传", "实时摄像头"], default="图片上传",
+        mode = st.segmented_control("输入方式", ["图片上传", "实时摄像头"], default=initial_source,
                                     required=True, label_visibility="collapsed", width="stretch", key="input_source")
         if mode != selected_source:
             # Rebuild the picker when switching between the photo and video models.
@@ -303,7 +311,12 @@ def play_area(model, exp, selected_source):
         player = recognition(result, status)
         duel(player)
         if mode == "实时摄像头":
-            st.caption("实时分数结合手部关键点和所选模型。对战区保留上一局结果。")
+            if exp == "photo_mlp":
+                st.caption("自训 MLP 根据手部关键点分类，最近三帧中两次一致后确认。")
+            else:
+                st.caption("融合模式使用 70% 手指姿态评分和 30% 图像模型评分。")
+            if st.session_state.last_round:
+                st.caption("对战区保留上一局结果，下一局使用上方实时手势。")
         elif exp == "photo_mlp":
             st.caption("自训 MLP 根据手部关键点分类，耗时包含手部定位。")
 

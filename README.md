@@ -1,6 +1,6 @@
 # 基于手势识别的石头剪刀布互动游戏
 
-上传手势图片或开启摄像头，就能在 [Streamlit 猜拳擂台](#启动猜拳擂台)中与电脑对战。手机照片优先使用自训关键点 MLP，原有四组图像分类器可单独切换。摄像头显示结合手指姿态与图像模型的实时分数。
+上传手势图片或开启摄像头，就能在 [Streamlit 猜拳擂台](#启动猜拳擂台)中与电脑对战。两种输入均优先使用自训关键点 MLP。原有四组图像模型可用于上传图片分类，也可配合手指姿态评分用于摄像头对战。
 
 [从零运行](#运行方式) · [集成测试与案例截图](docs/integration.md) · [课程报告](docs/report.md) · [四组实验结果](experiments/results_summary.csv) · [数据索引说明](data/README.md) · [权重加载说明](models/README.md)
 
@@ -14,7 +14,7 @@
 | `backend/experiment_data.py` | 读取同一份划分索引，检查重复与跨集合序列，提供训练样本 |
 | `backend/model.py` | 浅层 CNN、MobileNetV2、实验设置、预处理及权重加载 |
 | `backend/live.py` | 摄像头手部定位、背景处理、手指姿态评分与多帧确认 |
-| `backend/photo.py`、`backend/train_photo.py` | 手机照片定位、关键点特征、MLP 训练与评估 |
+| `backend/photo.py`、`backend/train_photo.py` | 手机照片与摄像头共用的关键点特征、MLP 训练与评估 |
 | `backend/train.py`、`backend/evaluate.py` | 训练选模、测试集评估及结果导出 |
 | `data/` | 本地压缩包、图片和 `splits.csv`，版本库只保留说明 |
 | `models/` | 本地最优权重、迁移学习缓存，版本库只保留说明 |
@@ -104,7 +104,7 @@ streamlit run frontend/app.py
 streamlit run frontend/app.py
 ```
 
-1. 在浏览器打开 [本地页面](http://localhost:8501)。上传模式优先选择「实拍照片 · 关键点 MLP」，摄像头优先选择增强 CNN。没有照片权重时可使用原来的图像模型。选中缺失或损坏的模型时，页面会提示原因并禁用对战。
+1. 在浏览器打开 [本地页面](http://localhost:8501) 或[直接进入摄像头模式](http://127.0.0.1:8501/?mode=camera)。上传模式优先选择「实拍照片 · 关键点 MLP」，摄像头默认「自训关键点 MLP」。两者共用 `models/photo_mlp.pt`。若该文件不存在，优先使用增强 CNN。选中缺失或损坏的模型时，页面会提示原因并禁用对战。
 2. 上传 JPG 或 PNG（不超过 10 MB、2500 万像素），请让一只手的指尖和手腕完整入镜。MLP 模式保持图片比例，必要时尝试镜像和补边定位。未检测到手、检测到多只手或最高分低于 65% 时暂停对战。如果本地有测试集，也可点击「随机试一张示例」。
 3. 也可选择「实时摄像头」，点击「开启摄像头」并允许浏览器访问。请使用 localhost、127.0.0.1 或 HTTPS。只伸一只手，露出手腕和指尖，保持手势约半秒。浏览器每 320 毫秒尝试发送一帧，处理繁忙时跳过部分帧。应用不保存摄像头图像。用完点击「关闭摄像头」。
 4. 确认识别结果后点击「开始对战」。电脑随机出拳，每次点击只结算一局。对战区保留上一局的双方手势，顶部累计本次会话的胜、平、负场次。点击「清零」可重置比分。
@@ -113,7 +113,12 @@ streamlit run frontend/app.py
 
 照片 MLP 和摄像头共用 Google 的 [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/python)，首次使用时下载并校验。也可先运行 `python -m backend.live`，或把[官方模型文件](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task)放在 `models/hand_landmarker.task`。首次安装或从旧版升级，请先运行 `python -m pip install -r requirements.txt`。MediaPipe 使用 `opencv-contrib-python`，请避免同时安装两个版本的 `cv2`。
 
-摄像头先检测单手，用关键点覆盖手掌和手指区域，将周围背景置白。所选模型处理裁剪后的手部图像。实时分数由手指伸展程度与三种姿态的相似度（70%）和模型 softmax（30%）加权，再对最近三帧中至少两次一致的结果求平均。未检测到手或姿态不明确时暂停对战。实时耗时包含定位、裁剪、姿态和分类计算。
+在「识别模型」下拉框里可以对比两种摄像头方案。
+
+- **自训关键点 MLP（默认）**　每帧定位一次单手，从 21 个关键点计算 25 个几何特征，由自训网络输出三类概率。最高分低于 65% 时提示调整手势。此模式不使用手势模板或 CNN 加权。
+- **原方案 · 增强 CNN 融合**　先定位手部，遮去外围背景，再把手指伸展程度与姿态模板的相似度（70%）和增强 CNN 的分类结果（30%）加权。也可选择其他三组图像模型进行融合。
+
+两种方案都在最近三帧中至少两次一致后确认手势，未检测到手时暂停对战。切换模型会清空旧帧的投票，保留已结算的比分。实时耗时计入手部定位和分类，不含视频传输和等待多帧确认的时间。
 
 照片 MLP 的分类结果完全来自自训网络，耗时包含手部定位。核对原四组实验时请在图片上传模式选择对应的图像模型，它们使用整张图片，仅对模型前向计算计时。
 

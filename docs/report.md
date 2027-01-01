@@ -28,7 +28,7 @@
 
 ### 2.2 前后端如何衔接
 
-上传照片时，默认由 [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/python) 提取 21 个手部关键点，再由自训 MLP 根据 25 个几何特征分类。也可切换到原四组整图分类器。摄像头沿用手部定位、背景处理与姿态加权，在最近三帧中至少两次一致才确认。下文四组实验均评估原图像分类器，[照片 MLP 单独评估](integration.md#手机照片识别)。
+照片和摄像头均默认由 [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/python) 定位 21 个手部关键点，再由自训 MLP 根据 25 个几何特征分类。摄像头在最近三帧中至少两次一致才确认，也可切回姿态评分与图像模型加权的原方案。下文四组实验评估原图像分类器，[MLP 与摄像头对照另见集成测试](integration.md#手机照片识别)。
 
 <img src="cases/camera.png" alt="虚拟摄像头演示，第一局玩家剪刀负于电脑石头，下一帧识别为布" width="420">
 

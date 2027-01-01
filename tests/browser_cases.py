@@ -112,22 +112,31 @@ def check_uploads(page, capture):
 
 
 def check_camera(page, capture):
-    page.get_by_role("button", name="Open", exact=True).click()
-    page.get_by_role("option", name=MODELS_UI["exp3_augment"], exact=True).click()
     page.get_by_role("radio", name="实时摄像头").click()
+    picker = page.get_by_role("combobox", name="识别模型")
+    mlp = "自训关键点 MLP"
+    fusion = "原方案 · 增强 CNN 融合"
+    has_mlp = (MODELS / "photo_mlp.pt").is_file()
+    expect(picker).to_have_value(mlp if has_mlp else fusion)
     start = page.get_by_role("button", name="开始对战")
     expect(start).to_be_disabled()
     page.get_by_role("button", name="开启摄像头").click()
     expect(page.get_by_role("button", name="关闭摄像头")).to_be_visible()
-    for gesture in ("布", "剪刀", "未检测到手", "石头"):
-        expect(page.locator(".result strong")).to_have_text(gesture, timeout=20000)
-        if gesture == "未检测到手":
-            expect(start).to_be_disabled()
-            expect(page.locator(".prob b")).to_have_text(["—", "—", "—"])
-            print("Empty camera frame rejected", flush=True)
-            continue
+    check_stream(page, start)
+    if has_mlp:
+        # Wait for the new pipeline to render, not just the picker's local value.
+        page.get_by_role("button", name="Open", exact=True).click()
+        page.get_by_role("option", name=fusion, exact=True).click()
+        expect(picker).to_have_value(fusion)
+        expect(page.get_by_text("融合模式使用", exact=False)).to_be_visible()
+        expect(page.get_by_role("button", name="关闭摄像头")).to_be_visible()
+        check_stream(page, start)
+        page.get_by_role("button", name="Open", exact=True).click()
+        page.get_by_role("option", name=mlp, exact=True).click()
+        expect(picker).to_have_value(mlp)
+        expect(page.get_by_text("自训 MLP 根据手部关键点分类，最近三帧", exact=False)).to_be_visible()
+        expect(page.locator(".result strong")).to_have_text(re.compile("^(布|剪刀|石头)$"))
         expect(start).to_be_enabled()
-        print("Camera:", page.locator(".result").inner_text(), flush=True)
     start.click()
     expect(page.locator(".scores strong")).to_have_text("第 2 局")
     expect(page.locator(".versus strong")).to_contain_text("第 1 局")
@@ -139,6 +148,19 @@ def check_camera(page, capture):
     assert sum(map(int, page.locator(".scores b").all_text_contents())) == 1
     page.get_by_role("button", name="清零").click()
     expect(page.locator(".scores b")).to_have_text(["0", "0", "0"])
+
+
+def check_stream(page, start):
+    print("Camera model:", page.get_by_role("combobox", name="识别模型").input_value(), flush=True)
+    for gesture in ("布", "剪刀", "未检测到手", "石头"):
+        expect(page.locator(".result strong")).to_have_text(gesture, timeout=20000)
+        if gesture == "未检测到手":
+            expect(start).to_be_disabled()
+            expect(page.locator(".prob b")).to_have_text(["—", "—", "—"])
+            print("Empty camera frame rejected", flush=True)
+            continue
+        expect(start).to_be_enabled()
+        print("Camera:", page.locator(".result").inner_text(), flush=True)
 
 
 def main():
@@ -163,6 +185,10 @@ def main():
                 check_photos(page)
             check_uploads(page, args.screenshots)
             check_camera(page, args.screenshots)
+            page.goto(f"http://127.0.0.1:{args.port}/?mode=camera")
+            expect(page.get_by_role("button", name="开启摄像头")).to_be_visible()
+            if (MODELS / "photo_mlp.pt").is_file():
+                expect(page.get_by_role("combobox", name="识别模型")).to_have_value("自训关键点 MLP")
             print("Browser integration passed")
         finally:
             browser.close()

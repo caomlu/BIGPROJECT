@@ -3,6 +3,7 @@ import io
 import sys
 from collections import Counter
 from pathlib import Path
+from time import perf_counter
 
 import torch
 from PIL import Image, ImageDraw, ImageOps
@@ -11,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.experiment_data import LABELS, read_manifest
 from backend.live import HandDetector, StableGesture, live_scores
 from backend.model import MODELS, load_checkpoint
+from backend.photo import camera_mlp_scores, load_photo
 
 
 def background():
@@ -57,6 +59,7 @@ def main():
     check_smoothing()
     torch.set_num_threads(4)
     model, transform, info = load_checkpoint(MODELS / "exp3_augment.pt")
+    mlp = load_photo()
     detector = HandDetector()
 
     def classify(image):
@@ -64,23 +67,38 @@ def main():
         return dict(zip(info["classes"], logits.softmax(1)[0].tolist())), 0
 
     samples = read_manifest()[0]["val"][::6]
+    # Include localization in both timings, exclude file decoding and UI refresh.
+    methods = {
+        "fusion": lambda frame: live_scores(detector, frame, classify),
+        "mlp": lambda frame: camera_mlp_scores(detector, frame, mlp),
+    }
+    with Image.open(samples[0][0]) as source:
+        warmup = simulate(source.convert("RGB"), "plain")
+    for method in methods.values():
+        method(warmup)
     for condition in ("plain", "mirror", "small", "clutter"):
         counts = Counter()
+        elapsed = Counter()
         for path, label in samples:
             with Image.open(path) as image:
                 frame = simulate(image.convert("RGB"), condition)
             base, _ = classify(frame)
-            scores, _ = live_scores(detector, frame, classify)
             counts["before_correct"] += max(base, key=base.get) == LABELS[label]
-            if scores is None:
-                counts["rejected"] += 1
-            elif max(scores, key=scores.get) == LABELS[label]:
-                counts["after_correct"] += 1
-            else:
-                counts["after_wrong"] += 1
-        print(condition, len(samples), counts, flush=True)
+            for name, method in methods.items():
+                start = perf_counter()
+                scores, _ = method(frame)
+                elapsed[name] += perf_counter() - start
+                if scores is None:
+                    counts[f"{name}_rejected"] += 1
+                elif max(scores, key=scores.get) == LABELS[label]:
+                    counts[f"{name}_correct"] += 1
+                else:
+                    counts[f"{name}_wrong"] += 1
+        ms = {name: round(elapsed[name] * 1000 / len(samples), 2) for name in methods}
+        print(condition, len(samples), counts, "ms/frame", ms, flush=True)
     for frame in [background(), Image.new("RGB", (384, 384), "white"), Image.new("RGB", (384, 384), "black")]:
-        assert live_scores(detector, frame, classify)[0] is None
+        for method in methods.values():
+            assert method(frame)[0] is None
     print("Empty frames and temporal filter passed")
 
 
