@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.model import EXPERIMENTS, MODELS, load_checkpoint
+from backend.live import HandDetector, StableGesture, live_scores
 from frontend.hands import hand, poster
 
 NAMES = {"rock": "石头", "scissors": "剪刀", "paper": "布"}
@@ -123,11 +124,37 @@ def upload():
     return raw
 
 
-def camera():
-    frame = CAMERA(key="camera", default={"frame": None}, on_frame_change=lambda: None).frame
-    if frame:
-        return base64.b64decode(frame.split(",", 1)[1], validate=True)
-    return None
+@st.cache_resource(show_spinner="正在加载手部检测器…")
+def hand_detector():
+    return HandDetector()
+
+
+def camera_prediction(model, exp):
+    try:
+        detector = hand_detector()
+    except Exception as exc:
+        st.error(f"手部检测器未就绪（{type(exc).__name__}）。请检查依赖和定位模型。")
+        st.code("python -m pip install -r requirements.txt\npython -m backend.live")
+        return None, "检测不可用"
+    # Wake the capture loop only when Streamlit has processed the previous event.
+    frame = CAMERA(key="camera", data=str(perf_counter_ns()), default={"frame": None},
+                   on_frame_change=lambda: None).frame
+    if not frame or model is None:
+        st.session_state.pop("tracking", None)
+        return None, "等待出拳"
+
+    if st.session_state.get("live_exp") != exp or "tracking" not in st.session_state:
+        st.session_state.tracking = StableGesture()
+        st.session_state.live_exp = exp
+    raw = base64.b64decode(frame["image"].split(",", 1)[1], validate=True)
+    image = read_image(raw)
+    start = perf_counter_ns()
+    scores, status = live_scores(detector, image, lambda crop: predict(model, crop))
+    stable = st.session_state.tracking.update(frame["id"], scores)
+    elapsed = (perf_counter_ns() - start) / 1e6
+    if stable is None:
+        return None, status or "保持手势"
+    return (stable, elapsed), ""
 
 
 def read_image(raw):
@@ -142,7 +169,7 @@ def read_image(raw):
         return image.convert("RGB")
 
 
-def recognition(result):
+def recognition(result, status="等待出拳"):
     probabilities, elapsed = result if result else ({}, None)
     player = max(probabilities, key=probabilities.get) if probabilities else None
     latency = f"{elapsed:.2f} ms" if result else "— ms"
@@ -154,7 +181,7 @@ def recognition(result):
            <span>{name}</span><div class="track"><div style="width:{value}%"></div></div>
            <b>{caption}</b></div>""")
     st.html(f"""<div class="result"><div class="line">
-      <span>识别结果</span><strong>{NAMES.get(player, '等待出拳')}</strong>
+      <span>识别结果</span><strong>{NAMES.get(player, status)}</strong>
       <small>推理　{latency}</small></div>{''.join(rows)}</div>""")
     return player
 
@@ -191,7 +218,6 @@ def main():
         format_func=lambda name: MODE_NAMES.get(name, name) + ("" if name in available else " · 缺少权重"),
         key="model_choice",
     )
-    scoreboard()
     model = None
     path = MODELS / f"{exp}.pt"
     try:
@@ -204,32 +230,45 @@ def main():
     except Exception as exc:
         st.error(f"无法加载 {path.name}（{type(exc).__name__}）。请检查权重是否完整且与所选实验匹配。")
 
+    play_area(model, exp)
+    st.html('<div class="rules">石头胜剪刀　 ·　 剪刀胜布　 ·　 布胜石头</div>')
+
+
+@st.fragment
+def play_area(model, exp):
+    # Camera events only refresh this area, without reloading the model and CSS.
+    scoreboard()
     source, board = st.columns(2, gap="medium")
     result = None
+    status = "等待出拳"
     with source, st.container(key="capture"):
         mode = st.segmented_control("输入方式", ["图片上传", "实时摄像头"], default="图片上传",
                                     required=True, label_visibility="collapsed", width="stretch")
         try:
-            raw = upload() if mode == "图片上传" else camera()
-            if raw:
-                image = read_image(raw)
-                if mode == "图片上传":
+            if mode == "实时摄像头":
+                result, status = camera_prediction(model, exp)
+            else:
+                st.session_state.pop("tracking", None)
+                raw = upload()
+                if raw:
+                    image = read_image(raw)
                     preview = image.copy()
                     preview.thumbnail((600, 600))
                     st.image(preview, width="stretch")
-                if model is not None:
-                    result = predict(model, image)
+                    if model is not None:
+                        result = predict(model, image)
         except (OSError, ValueError, IndexError, Image.DecompressionBombError):
             st.error("无法读取图片，请使用清晰的 JPG 或 PNG，像素总数不超过 2500 万。")
         except RuntimeError:
             st.error("本次推理未完成，请更换图片或模型重试。")
         st.caption("请将手放在画面中央，尽量使用纯色浅背景。" if mode == "图片上传"
-                   else "保持手势，核对识别结果后点击对战。每次点击只结算一局。")
+                   else "只伸一只手，露出手腕和指尖。握紧拳头或用食指与中指比 V，保持半秒。")
 
     with board, st.container(key="battle"):
-        player = recognition(result)
+        player = recognition(result, status)
         duel(player)
-    st.html('<div class="rules">石头胜剪刀　 ·　 剪刀胜布　 ·　 布胜石头</div>')
+        if mode == "实时摄像头":
+            st.caption("实时分数结合手部关键点和所选模型。对战区保留上一局结果。")
 
 
 if __name__ == "__main__":

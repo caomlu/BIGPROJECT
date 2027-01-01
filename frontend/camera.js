@@ -1,6 +1,10 @@
 // Streamlit component: keep the live stream in the browser, send square RGB snapshots.
-export default function ({ parentElement, setStateValue }) {
+export default function ({ parentElement, setStateValue, data }) {
   const host = parentElement.querySelector(".camera");
+  if (host.renderId !== data) {
+    host.renderId = data;
+    host.pendingSince = 0;
+  }
   if (host.dispose) return host.dispose;
   const video = host.querySelector("video");
   const hint = host.querySelector("p");
@@ -32,9 +36,14 @@ export default function ({ parentElement, setStateValue }) {
   function capture() {
     if (!host.isConnected) return release();
     if (!stream || video.readyState < 2 || !video.videoWidth) return;
+    // Limit outstanding events on slower machines, with recovery after a lost update.
+    const now = Date.now();
+    if (now - host.pendingSince < 1800) return;
+    host.pendingSince = now;
     const w = video.videoWidth, h = video.videoHeight, size = Math.min(w, h);
     ctx.drawImage(video, (w-size)/2, (h-size)/2, size, size, 0, 0, 384, 384);
-    setStateValue("frame", canvas.toDataURL("image/jpeg", 0.9));
+    // Static frames can have identical JPEGs. Give each capture one vote.
+    setStateValue("frame", {id: now, image: canvas.toDataURL("image/jpeg", 0.9)});
   }
 
   toggle.onclick = async () => {
@@ -58,7 +67,7 @@ export default function ({ parentElement, setStateValue }) {
       toggle.disabled = false;
       toggle.textContent = "关闭摄像头";
       capture();
-      timer = setInterval(capture, 650);
+      timer = setInterval(capture, 320);
     } catch (error) {
       if (!disposed) stop(error.name === "NotAllowedError"
         ? "未获得摄像头权限。请允许访问后重试，或上传图片。"

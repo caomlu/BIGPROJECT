@@ -35,9 +35,14 @@ TEST = ROOT / "data/images/rps-test-set"
 
 
 def video_fixture(path):
-    # Loop two distinct poses, mirroring before capture to cancel the preview flip.
+    # Include an empty interval to verify that the previous gesture is cleared.
     with path.open("wb") as video:
-        for name in ("testpaper01-00.png", "testscissors01-00.png"):
+        for name in ("testpaper01-00.png", "testscissors01-00.png", None, "testrock01-00.png"):
+            if name is None:
+                buf = io.BytesIO()
+                Image.new("RGB", (384, 384), "#888888").save(buf, "JPEG")
+                video.write(buf.getvalue() * 90)
+                continue
             with Image.open(next(TEST.glob(f"*/{name}"))) as image:
                 buf = io.BytesIO()
                 ImageOps.mirror(image.convert("RGB")).resize((384, 384)).save(buf, "JPEG", quality=95)
@@ -93,8 +98,13 @@ def check_camera(page, capture):
     expect(start).to_be_disabled()
     page.get_by_role("button", name="开启摄像头").click()
     expect(page.get_by_role("button", name="关闭摄像头")).to_be_visible()
-    for gesture in ("布", "剪刀"):
-        expect(page.locator(".result strong")).to_have_text(gesture, timeout=15000)
+    for gesture in ("布", "剪刀", "未检测到手", "石头"):
+        expect(page.locator(".result strong")).to_have_text(gesture, timeout=20000)
+        if gesture == "未检测到手":
+            expect(start).to_be_disabled()
+            expect(page.locator(".prob b")).to_have_text(["—", "—", "—"])
+            print("Empty camera frame rejected", flush=True)
+            continue
         expect(start).to_be_enabled()
         print("Camera:", page.locator(".result").inner_text(), flush=True)
     start.click()

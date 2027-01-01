@@ -1,6 +1,6 @@
 # 基于手势识别的石头剪刀布互动游戏
 
-上传手势图片或开启摄像头，就能在 [Streamlit 猜拳擂台](#启动猜拳擂台)中与电脑对战。页面支持切换四组模型，展示石头、剪刀、布的预测概率、推理耗时和比分。仓库还提供数据准备、训练和离线评估脚本。
+上传手势图片或开启摄像头，就能在 [Streamlit 猜拳擂台](#启动猜拳擂台)中与电脑对战。页面可切换四组模型，图片上传显示模型概率，摄像头显示结合手指姿态的实时分数。仓库还提供数据准备、训练和离线评估脚本。
 
 [从零运行](#运行方式) · [集成测试与案例截图](docs/integration.md) · [课程报告](docs/report.md) · [四组实验结果](experiments/results_summary.csv) · [数据索引说明](data/README.md) · [权重加载说明](models/README.md)
 
@@ -13,6 +13,7 @@
 | `backend/data_preprocess.py` | 下载并校验数据、按序列划分、生成样本预览和类别统计 |
 | `backend/experiment_data.py` | 读取同一份划分索引，检查重复与跨集合序列，提供训练样本 |
 | `backend/model.py` | 浅层 CNN、MobileNetV2、实验设置、预处理及权重加载 |
+| `backend/live.py` | 摄像头手部定位、背景处理、手指姿态评分与多帧确认 |
 | `backend/train.py`、`backend/evaluate.py` | 训练选模、测试集评估及结果导出 |
 | `data/` | 本地压缩包、图片和 `splits.csv`，版本库只保留说明 |
 | `models/` | 本地最优权重、迁移学习缓存，版本库只保留说明 |
@@ -103,10 +104,14 @@ streamlit run frontend/app.py
 
 1. 在浏览器打开 [本地页面](http://localhost:8501)。页面优先选择增强 CNN，缺少该权重时选用第一组已有权重。选中缺失或损坏的模型时，页面会提示原因并禁用对战。
 2. 上传 JPG 或 PNG（不超过 10 MB、2500 万像素）。如果本地有测试集，也可点击「随机试一张示例」。保留同一张图切换模型，即可比较三类概率和 CPU 前向推理耗时。
-3. 也可选择「实时摄像头」，点击「开启摄像头」并允许浏览器访问。请使用 localhost、127.0.0.1 或 HTTPS。浏览器约每 650 毫秒向 Streamlit 服务发送一张居中裁剪的画面，应用不将照片或视频帧写入数据集。用完可点击「关闭摄像头」。
+3. 也可选择「实时摄像头」，点击「开启摄像头」并允许浏览器访问。请使用 localhost、127.0.0.1 或 HTTPS。只伸一只手，露出手腕和指尖，保持手势约半秒。浏览器每 320 毫秒尝试发送一帧，处理繁忙时跳过部分帧。应用不保存摄像头图像。用完点击「关闭摄像头」。
 4. 确认识别结果后点击「开始对战」。电脑随机出拳，每次点击只结算一局。对战区保留上一局的双方手势，顶部累计本次会话的胜、平、负场次。点击「清零」可重置比分。
 
-模型只认识三种手势，画面中没有手时也会给出分类。建议使用浅色背景，让一只手完整地出现在画面中央。
+### 摄像头识别说明
+
+首次选择摄像头会下载并校验 Google 的 [MediaPipe Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/python)。也可先运行 `python -m backend.live`，或把[官方模型文件](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task)放在 `models/hand_landmarker.task`。首次安装或从旧版升级，请先运行 `python -m pip install -r requirements.txt`。MediaPipe 使用 `opencv-contrib-python`，请避免同时安装两个版本的 `cv2`。
+
+摄像头先检测单手，用关键点覆盖手掌和手指区域，将周围背景置白。所选模型处理裁剪后的手部图像。实时分数由手指伸展程度与三种姿态的相似度（70%）和模型 softmax（30%）加权，再对最近三帧中至少两次一致的结果求平均。未检测到手或姿态不明确时暂停对战。实时耗时包含定位、裁剪、姿态和分类计算。上传图片仍直接使用原模型，适合核对四组实验结果。两种模式的分数和耗时不可直接比较。
 
 ### 评估已有模型
 
